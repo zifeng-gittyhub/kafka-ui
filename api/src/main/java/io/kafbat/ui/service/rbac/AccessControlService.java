@@ -55,12 +55,12 @@ public class AccessControlService {
   private final InMemoryReactiveClientRegistrationRepository clientRegistrationRepository;
   private final RoleBasedAccessControlProperties properties;
   private final Environment environment;
+  private final DynamicRbacService dynamicRbacService;
 
   @Getter
   private boolean rbacEnabled = false;
   @Getter
   private Set<ProviderAuthorityExtractor> oauthExtractors = Collections.emptySet();
-
 
   @PostConstruct
   public void init() {
@@ -117,11 +117,12 @@ public class AccessControlService {
   }
 
   private List<Permission> getUserPermissions(AuthenticatedUser user, @Nullable String clusterName) {
-    List<Role> filteredRoles = properties.getRoles()
-            .stream()
-            .filter(filterRole(user))
-            .filter(role -> clusterName == null || role.getClusters().stream().anyMatch(clusterName::equalsIgnoreCase))
-            .toList();
+    List<Role> filteredRoles = dynamicRbacService.getRoles()
+        .stream()
+        .filter(filterRole(user))
+        .filter(role -> clusterName == null || role.getClusters().stream()
+            .anyMatch(clusterName::equalsIgnoreCase))
+        .toList();
 
     // if no roles are found, check if default role is set
     if (filteredRoles.isEmpty() && properties.getDefaultRole() != null) {
@@ -129,8 +130,8 @@ public class AccessControlService {
     }
 
     return filteredRoles.stream()
-            .flatMap(role -> role.getPermissions().stream())
-            .toList();
+        .flatMap(role -> role.getPermissions().stream())
+        .toList();
   }
 
   public static Mono<AuthenticatedUser> getUser() {
@@ -143,11 +144,11 @@ public class AccessControlService {
 
   private boolean isClusterAccessible(String clusterName, AuthenticatedUser user) {
     Assert.isTrue(StringUtils.isNotEmpty(clusterName), "cluster value is empty");
-    boolean isAccessible = properties.getRoles()
+    boolean isAccessible = dynamicRbacService.getRoles()
         .stream()
         .filter(filterRole(user))
         .anyMatch(role -> role.getClusters().stream().anyMatch(clusterName::equalsIgnoreCase));
-    
+
     return isAccessible || properties.getDefaultRole() != null;
   }
 
@@ -210,7 +211,7 @@ public class AccessControlService {
     if (!rbacEnabled) {
       return Collections.emptyList();
     }
-    return Collections.unmodifiableList(properties.getRoles());
+    return Collections.unmodifiableList(dynamicRbacService.getRoles());
   }
 
   public DefaultRole getDefaultRole() {
